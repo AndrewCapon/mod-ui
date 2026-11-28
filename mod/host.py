@@ -2020,11 +2020,8 @@ class Host(object):
 
                 self.pedalboard_modified = True
                 if mod.multiple_controllers.ENABLE_MULTIPLE_CONTROLLERS :
-                    try:
-                        ok = yield gen.with_timeout(timedelta(seconds=5),
-                                                    gen.Task(self.multi_paramhmi_set, instance, portsymbol, value))
-                    except Exception as e:
-                        logging.exception(e)
+                    self.multi_paramhmi_set(instance, portsymbol, value, None)
+
                 self.msg_callback("param_set %s %s %f" % (instance, portsymbol, value))
 
         elif cmd == "output_set":
