@@ -478,6 +478,10 @@ MOD_API const char* const* get_broken_pedalboards(void);
 // NOTE: may return null
 MOD_API const PedalboardInfo* get_pedalboard_info(const char* bundle);
 
+// Get a specific pedalboard's minimal info
+// NOTE: may return null
+MOD_API const PedalboardInfo_Mini* get_pedalboard_info_mini(const char* bundle);
+
 // Get the size of a specific pedalboard
 // Returns a 2-size array with width and height
 // NOTE: may return null

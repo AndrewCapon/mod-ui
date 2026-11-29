@@ -4,6 +4,7 @@
 
 import os
 import mod.multiple_controllers
+import logging
 
 from ctypes import *
 from mod import get_unique_name
@@ -670,6 +671,9 @@ utils.get_broken_pedalboards.restype  = POINTER(c_char_p)
 utils.get_pedalboard_info.argtypes = (c_char_p,)
 utils.get_pedalboard_info.restype  = POINTER(PedalboardInfo)
 
+utils.get_pedalboard_info_mini.argtypes = (c_char_p,)
+utils.get_pedalboard_info_mini.restype  = POINTER(PedalboardInfo_Mini)
+
 utils.get_pedalboard_size.argtypes = (c_char_p,)
 utils.get_pedalboard_size.restype  = POINTER(c_int)
 
@@ -893,6 +897,7 @@ _allfactorypedalboards = None
 def _get_all_pedalboards_user():
     global _alluserpedalboards    
     if _alluserpedalboards is None:
+        logging.debug("Started loading pedalboards...")
         pbs = structPtrPtrToList(utils.get_all_pedalboards(kPedalboardInfoUserOnly))
         utitles = []
         for pb in pbs[:]:
@@ -903,6 +908,7 @@ def _get_all_pedalboards_user():
 
             utitles.append(pb['title'])
         _alluserpedalboards = pbs
+        logging.debug("Finished loading pedalboards...")
     return _alluserpedalboards
 
 def _get_all_pedalboards_factory():
@@ -913,6 +919,7 @@ def _get_all_pedalboards_factory():
 
 # get all available pedalboards (ie, plugins with pedalboard type)
 def get_all_pedalboards(ptype):
+    logging.debug("*** type %u", ptype)
     if ptype == kPedalboardInfoUserOnly:
         return _get_all_pedalboards_user()
 
@@ -921,7 +928,8 @@ def get_all_pedalboards(ptype):
 
     if ptype == kPedalboardInfoBoth:
         global _allpedalboards
-        if _allpedalboards is None:
+        if not has_pedalboard_cache():
+            logging.debug("*** refreshing all pedalboards")
             _allpedalboards = _get_all_pedalboards_user() + _get_all_pedalboards_factory()
         return _allpedalboards
 
@@ -929,6 +937,11 @@ def get_all_pedalboards(ptype):
 
 def has_pedalboard_cache():
     global _allpedalboards
+    if _allpedalboards is None:
+        logging.debug("*** No pedalboard_cache")
+    else:
+        logging.debug("*** Have pedalboard_cache")
+
     return _allpedalboards is not None
 
 # handy function to reset our last call value
@@ -971,6 +984,45 @@ def get_pedalboard_info(bundle):
     if not info:
         raise Exception
     return structToDict(info.contents)
+
+# Get a specific pedalboard's minimal info
+# NOTE: may throw
+def get_pedalboard_info_mini(bundle):
+    logging.debug("*** " + bundle)
+    info = utils.get_pedalboard_info_mini(bundle.encode("utf-8"))
+    if not info:
+        raise Exception
+    return structToDict(info.contents)
+
+def add_new_pedalboard_to_cache(bundle):
+    global _alluserpedalboards
+    global _allpedalboards
+    info = get_pedalboard_info_mini(bundle)
+    if info:
+        inserted = False
+        for i in range(len(_alluserpedalboards)):
+            if _alluserpedalboards[i]['title'] > info['title']:
+                _alluserpedalboards.insert(i, info)
+                inserted = True
+                logging.debug("*** inserted at %u", i)
+                break
+        if not inserted:
+            # with append the pedalboard is not shown in UI so use insert instead!
+            logging.debug("*** inserted at end")
+            _alluserpedalboards.insert(len(_alluserpedalboards)+1, info)
+        logging.debug("*** setting _allpedalboards to None")
+        _allpedalboards = None
+
+def remove_pedalboard_from_cache(bundle):
+    global _alluserpedalboards
+    global _allpedalboards
+    for i in range(len(_alluserpedalboards)):
+        if _alluserpedalboards[i]['bundle'] == bundle:
+            logging.debug("*** deleted at %u", i)
+            del(_alluserpedalboards[i])
+            break
+    logging.debug("*** setting _allpedalboards to None")
+    _allpedalboards = None            
 
 # Get the size of a specific pedalboard
 # Returns a 2-size array with width and height

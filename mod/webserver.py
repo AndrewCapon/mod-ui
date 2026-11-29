@@ -74,7 +74,8 @@ from modtools.utils import (
     get_all_pedalboards, get_all_user_pedalboard_names, get_broken_pedalboards, get_pedalboard_info,
     get_jack_buffer_size,
     has_pedalboard_cache, reset_get_all_pedalboards_cache, update_cached_pedalboard_version,
-    get_jack_sample_rate, set_truebypass_value, set_process_name, reset_xruns
+    get_jack_sample_rate, set_truebypass_value, set_process_name, reset_xruns,
+    add_new_pedalboard_to_cache, remove_pedalboard_from_cache
 )
 
 try:
@@ -1710,7 +1711,7 @@ class PedalboardSave(JsonRequestHandler):
         bundlepath, newTitle = SESSION.web_save_pedalboard(title, asNew, saved_cb)
 
         if newTitle:
-            reset_get_all_pedalboards_cache_with_refresh(kPedalboardInfoUserOnly)
+            add_new_pedalboard_to_cache(bundlepath)
         else:
             update_cached_pedalboard_version(bundlepath)
 
@@ -2015,7 +2016,7 @@ class PedalboardRemove(JsonRequestHandler):
 
         shutil.rmtree(bundlepath)
         remove_pedalboard_from_banks(bundlepath)
-        reset_get_all_pedalboards_cache_with_refresh(kPedalboardInfoUserOnly)
+        remove_pedalboard_from_cache(bundlepath)
         self.write(True)
 
 class PedalboardImage(TimelessStaticFileHandler):

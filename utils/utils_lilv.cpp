@@ -6136,6 +6136,97 @@ const PedalboardInfo* get_pedalboard_info(const char* const bundle)
     return &info;
 }
 
+const PedalboardInfo_Mini* get_pedalboard_info_mini(const char* const bundle)
+{
+    size_t bundlepathsize;
+    const char* const bundlepath = _get_safe_bundlepath(bundle, bundlepathsize);
+
+    if (bundlepath == nullptr)
+        return nullptr;
+
+    LilvWorld* const w = lilv_world_new();
+#ifdef HAVE_NEW_LILV
+    lilv_world_load_specifications(w);
+    lilv_world_load_plugin_classes(w);
+#endif
+
+    LilvNode* const b = lilv_new_file_uri(w, nullptr, bundlepath);
+    lilv_world_load_bundle(w, b);
+    lilv_node_free(b);
+
+    const LilvPlugins* const plugins = lilv_world_get_all_plugins(w);
+
+    if (lilv_plugins_size(plugins) != 1)
+    {
+        lilv_world_free(w);
+        return nullptr;
+    }
+
+    const LilvPlugin* p = nullptr;
+
+    LILV_FOREACH(plugins, itpls, plugins) {
+        p = lilv_plugins_get(plugins, itpls);
+        break;
+    }
+
+    if (p == nullptr)
+    {
+        lilv_world_free(w);
+        return nullptr;
+    }
+
+    // Check if it's a pedalboard
+    LilvNode* const rdftypenode = lilv_new_uri(w, LILV_NS_RDF "type");
+    bool isPedalboard = false;
+
+    if (LilvNodes* const nodes = lilv_plugin_get_value(p, rdftypenode))
+    {
+        LILV_FOREACH(nodes, it, nodes)
+        {
+            const LilvNode* const node = lilv_nodes_get(nodes, it);
+            if (const char* const nodestr = lilv_node_as_string(node))
+            {
+                if (strcmp(nodestr, LILV_NS_MODPEDAL "Pedalboard") == 0)
+                {
+                    isPedalboard = true;
+                    break;
+                }
+            }
+        }
+        lilv_nodes_free(nodes);
+    }
+
+    if (! isPedalboard)
+    {
+        lilv_node_free(rdftypenode);
+        lilv_world_free(w);
+        return nullptr;
+    }
+
+    // Prepare nodes for _get_pedalboard_info_mini
+    LilvNode* const versiontypenode = lilv_new_uri(w, LILV_NS_MODPEDAL "version");
+    LilvNode* const ingenblocknode = lilv_new_uri(w, LILV_NS_INGEN "block");
+    LilvNode* const lv2protonode = lilv_new_uri(w, LV2_CORE__prototype);
+    LilvNode* const multiflagtypenode = lilv_new_uri(w, LILV_NS_MODPEDAL "multiflag");
+
+    // Call internal function (uses kPedalboardInfoBoth for auto-detect factory/user)
+    const PedalboardInfo_Mini* info = _get_pedalboard_info_mini(w, p,
+                                                                versiontypenode, rdftypenode,
+                                                                ingenblocknode, lv2protonode,
+                                                                multiflagtypenode,
+                                                                kPedalboardInfoBoth);
+
+    // Cleanup
+    lilv_free(versiontypenode);
+    lilv_free(rdftypenode);
+    lilv_free(ingenblocknode);
+    lilv_free(lv2protonode);
+    lilv_free(multiflagtypenode);
+    lilv_world_free(w);
+
+    return info;
+}
+
 int* get_pedalboard_size(const char* const bundle)
 {
     size_t bundlepathsize;
