@@ -244,7 +244,7 @@ class Session(object):
         if self.hmi.initialized and self.host.descriptor.get('hmi_set_pb_name', False):
             self.hmi_set_pb_name(newTitle or title)
 
-        if bundlepath and self.screenshot_needed:
+        if bundlepath and (asNew or self.screenshot_needed):
             self.screenshot_needed = False
             self.screenshot_generator.schedule_screenshot(bundlepath)
 

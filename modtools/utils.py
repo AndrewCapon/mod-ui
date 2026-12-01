@@ -1001,6 +1001,9 @@ def add_new_pedalboard_to_cache(bundle):
     if info:
         inserted = False
         for i in range(len(_alluserpedalboards)):
+            if info['title'].isdigit() and not _alluserpedalboards[i]['title'].isdigit():
+                continue
+
             if _alluserpedalboards[i]['title'] > info['title']:
                 _alluserpedalboards.insert(i, info)
                 inserted = True
