@@ -104,6 +104,7 @@ class ScreenshotGenerator(object):
         self.processing = None
 
     def schedule_screenshot(self, bundlepath, callback=None):
+        logging.debug('[screenshot] schedule_screenshot %s', bundlepath)
         bundlepath = os.path.abspath(bundlepath)
 
         if bundlepath not in self.queue and self.processing != bundlepath:
@@ -123,6 +124,7 @@ class ScreenshotGenerator(object):
         self.processing = self.queue.pop(0)
 
         def img_callback(thumbnail=None):
+            logging.debug('[screenshot] img_callback for %s', self.processing)
             if not thumbnail:
                 for callback in self.callbacks.pop(self.processing, []):
                     callback((False, 0.0))
@@ -137,21 +139,29 @@ class ScreenshotGenerator(object):
             self.process_next()
 
         try:
+            logging.debug('[screenshot] generate_screenshot for %s', self.processing)
             generate_screenshot(self.processing, img_callback)
+            logging.debug('[screenshot] generate_screenshot called for %s', self.processing)
         except Exception as ex:
+            logging.exception('[screenshot] exception while generating screenshot for %s', self.processing)
             logging.error('[screenshot] %s', ex)
             img_callback()
+        logging.debug('[screenshot] generate_screenshot done for %s', self.processing)
 
     def check_screenshot(self, bundlepath):
+        # of we have a bug here, the job can be out of the wueue
         bundlepath = os.path.abspath(bundlepath)
-
+        logging.debug('[screenshot] check_screenshot %s', bundlepath)
         if bundlepath in self.queue or self.processing == bundlepath:
+            logging.debug('[screenshot] screenshot is pending for %s self.processing: %s', bundlepath, self.processing)
             return 0, 0.0
 
         thumbnail = os.path.join(bundlepath, "thumbnail.png")
         if not os.path.exists(thumbnail):
+            logging.debug('[screenshot] thumbnail does not exist for %s self.processing: %s', bundlepath, self.processing)
             return -1, 0.0
 
+        logging.debug('[screenshot] thumbnail exists for %s self.processing: %s', bundlepath, self.processing)
         ctime = os.path.getctime(thumbnail)
         return 1, ctime
 

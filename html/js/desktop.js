@@ -987,34 +987,45 @@ function Desktop(elements) {
         pending_pedalboard_screenshots.push(bundlepath)
 
         if (generate) {
+            console.log("Generating screenshot for pedalboard: " + bundlepath)
             $.ajax({
                 url: "/pedalboard/image/generate?bundlepath="+escape(bundlepath),
                 success: function (resp) {
+                    console.log("Screenshot generated for pedalboard: " + bundlepath)
                     callback(resp.ok)
                 },
                 error: function () {
+                    console.log("Screenshot generation failed for pedalboard: " + bundlepath)
                     callback(false)
                 },
                 cache: false,
                 dataType: 'json'
             })
         } else {
+            console.log("Waiting for screenshot for pedalboard: " + bundlepath)
             $.ajax({
                 url: "/pedalboard/image/wait?bundlepath="+escape(bundlepath),
                 success: function (resp) {
+                    console.log("Screenshot ready for pedalboard: " + bundlepath)
                     callback(resp.ok)
                 },
                 error: function () {
+                    console.log("Screenshot wait failed for pedalboard: " + bundlepath)
                     callback(false)
                 },
                 cache: false,
                 dataType: 'json'
             })
-        }
+        } 
     },
 
     this.saveBox = elements.saveBox.saveBox({
         save: function (windotTitle, name, asNew, callback) {
+
+            wait = new WaitMessage(self)
+
+            wait.start("Saving pedalboard...")
+
             $.ajax({
                 url: '/pedalboard/save',
                 type: 'POST',
@@ -1024,16 +1035,21 @@ function Desktop(elements) {
                 },
                 success: function (result) {
                     if (result.ok) {
+                        console.log("Generating thumbnail for pedalboard: " + result.bundlepath)
                         // dummy call to keep 1 ajax request active while screenshot is generated
                         self.waitForScreenshot(false, result.bundlepath, function(){})
                         // all set
+                        console.log("Pedalboard saved successfully: " + result.bundlepath)
+                        wait.stop()
                         callback(true, result.bundlepath, result.title)
                         _paq.push(['trackEvent', 'pedalboard', 'pedalboard-save'])
                     } else {
+                        wait.stop()
                         callback(false, "Failed to save")
                     }
                 },
                 error: function (resp) {
+                    wait.stop()
                     self.saveBox.hide()
                     callback(false, "Couldn't save pedalboard")
                 },
