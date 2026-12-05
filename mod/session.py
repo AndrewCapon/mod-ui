@@ -238,16 +238,21 @@ class Session(object):
     # Save the current pedalboard
     # returns saved bundle path
     def web_save_pedalboard(self, title, asNew, callback):
+        logging.debug("save pedalboard START title=%s asNew=%s", title, asNew)
+
         bundlepath, newTitle = self.host.save(title, asNew, callback)
         self.pedalboard_changed_callback(True, bundlepath, title)
 
         if self.hmi.initialized and self.host.descriptor.get('hmi_set_pb_name', False):
             self.hmi_set_pb_name(newTitle or title)
 
+        logging.debug("Schedule screenshot")
+
         if bundlepath and (asNew or self.screenshot_needed):
             self.screenshot_needed = False
             self.screenshot_generator.schedule_screenshot(bundlepath)
 
+        logging.debug("save pedalboard END title=%s asNew=%s", title, asNew)
         return bundlepath, newTitle
 
     # Get list of Hardware MIDI devices

@@ -7,7 +7,7 @@ int main(int argc, char* argv[]) {
         std::cerr << "Usage: " << argv[0] << " <user_pedalboards_dir> [factory_dir] [lv2_dir] [keys_dir]\n";
         return 1;
     }
-
+ 
     std::string user_dir = argv[1];
     std::string factory_dir = argc > 2 ? argv[2] : "";
     std::string lv2_dir = argc > 3 ? argv[3] : "";

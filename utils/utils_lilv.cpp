@@ -47,6 +47,12 @@
 # include <sched.h>
 #endif
 
+#define PEDALBOARD_LOAD_SPEEDUP 1
+
+#if PEDALBOARD_LOAD_SPEEDUP
+#include "utils_pedalboard_parser/pedalboard_parser.h"
+#endif
+
 #ifdef _WIN32
 # include <io.h>
 # include <shlobj.h>
@@ -4959,6 +4965,75 @@ void rescan_plugin_presets(const char* const uri_)
 
 // --------------------------------------------------------------------------------------------------------
 
+#if PEDALBOARD_LOAD_SPEEDUP
+const PedalboardInfo_Mini* const* get_all_pedalboards(const int ptype)
+{
+    // factory pedalboards do not change, so return cached value directly
+    if (ptype == kPedalboardInfoFactoryOnly && FACTORYINFO != nullptr)
+        return FACTORYINFO;
+
+    PedalboardParser parser;
+
+#ifndef LILV_OPTION_LV2_PATH
+    char* const oldlv2path = getenv_strdup_or_null("LV2_PATH");
+#endif
+
+    char* user_plugin_dir = getenv("MOD_USER_PLUGINS_DIR");
+    if(user_plugin_dir == nullptr)
+        user_plugin_dir = (char *)"~/.lv2";
+
+    std::string user_pedalboard_dir = "";
+    std::string factory_pedalboard_dir = "";
+
+    if (ptype == kPedalboardInfoUserOnly || ptype == kPedalboardInfoBoth)
+    {
+        if (const char* const pbdir = getenv("MOD_USER_PEDALBOARDS_DIR"))
+            user_pedalboard_dir = pbdir;
+        else
+            user_pedalboard_dir = "~/.pedalboards";
+    }
+    
+    if (ptype == kPedalboardInfoFactoryOnly || ptype == kPedalboardInfoBoth)
+    {
+        if (FACTORY_PEDALBOARDS_DIRlen != 0)
+            factory_pedalboard_dir = FACTORY_PEDALBOARDS_DIR;
+        else
+            factory_pedalboard_dir = "/usr/share/mod/pedalboards";
+    }
+
+    if (user_plugin_dir != nullptr) 
+    {
+        printf("Building plugin database from %s\n",user_plugin_dir);
+        parser.build_plugin_database(user_plugin_dir, KEYS_PATH);
+        printf("Found %ld plugins\n", parser.get_plugin_count());
+    }
+
+    std::vector<const PedalboardInfo_Mini *> allpedals = parser.get_all_pedalboards(user_pedalboard_dir, factory_pedalboard_dir);
+
+    if (size_t pbcount = allpedals.size())
+    {
+        const PedalboardInfo_Mini** pedals = new const PedalboardInfo_Mini*[pbcount+1];
+
+        pbcount = 0;
+        for (const PedalboardInfo_Mini* info : allpedals)
+            pedals[pbcount++] = info;
+
+        pedals[pbcount] = nullptr;
+
+        if (ptype == kPedalboardInfoFactoryOnly)
+        {
+            FACTORYINFO = pedals;
+            return pedals;
+        }
+
+        _clear_pedalboards(_get_pedals_mini_ret);
+        _get_pedals_mini_ret = pedals;
+        return _get_pedals_mini_ret;
+    }
+
+    return nullptr;
+}
+#else
 const PedalboardInfo_Mini* const* get_all_pedalboards(const int ptype)
 {
     // factory pedalboards do not change, so return cached value directly
@@ -5065,6 +5140,7 @@ const PedalboardInfo_Mini* const* get_all_pedalboards(const int ptype)
 
     return nullptr;
 }
+#endif 
 
 const char* const* get_broken_pedalboards(void)
 {
