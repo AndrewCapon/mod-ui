@@ -815,14 +815,29 @@ PLUGINS_WITHOUT_BYPASS = (
 def is_plugin_bypassable(uri):
     return uri not in PLUGINS_WITHOUT_BYPASS
 
+# Module-level cache for plugin info to avoid repeated C++ calls
+_plugin_info_cache = {}
+_plugin_info_essentials_cache = {}
+
+def clear_plugin_info_cache():
+    """Clear the plugin info cache. Call at start of save() operations."""
+    global _plugin_info_cache, _plugin_info_essentials_cache
+    _plugin_info_cache.clear()
+    _plugin_info_essentials_cache.clear()
+
 # get a specific plugin
 # NOTE: may throw
 def get_plugin_info(uri):
+    # Check Python-level cache first
+    if uri in _plugin_info_cache:
+        return _plugin_info_cache[uri]
+
     info = utils.get_plugin_info(uri.encode("utf-8"))
     if not info:
         raise Exception
     info = structToDict(info.contents)
     info['bypassable'] = is_plugin_bypassable(uri)
+    _plugin_info_cache[uri] = info
     return info
 
 # get a specific plugin info usually just for about interface
@@ -864,6 +879,10 @@ def get_plugin_control_inputs(uri):
 
 # get essential plugin info for host control (control inputs, monitored outputs, parameters and build environment)
 def get_plugin_info_essentials(uri):
+    # Check Python-level cache first
+    if uri in _plugin_info_essentials_cache:
+        return _plugin_info_essentials_cache[uri]
+
     info = utils.get_plugin_info_essentials(uri.encode("utf-8"))
     if not info:
         return {
@@ -878,7 +897,9 @@ def get_plugin_info_essentials(uri):
             'builder': 0,
             'name': '',
         }
-    return structToDict(info.contents)
+    result = structToDict(info.contents)
+    _plugin_info_essentials_cache[uri] = result
+    return result
 
 # check if a plugin preset uri is valid (must exist)
 def is_plugin_preset_valid(plugin, preset):

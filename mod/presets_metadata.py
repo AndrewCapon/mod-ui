@@ -38,24 +38,25 @@ class PresetsMetadata(object):
             return
 
         # Load presets meta
+        logging.info("Loading presets metadata: %s", self.data)
         self.data = safe_json_load(datafile, dict)
 
-        print("Loaded presets metadata:", self.data)
         # Load all plugin preset metadata possible
         for plugin_uri, preset in self.data.items():
             if abort_catcher is not None and abort_catcher.get('abort', False):
                 print("WARNING: Abort triggered during presets-metadata.load requests, caller:", abort_catcher['caller'])
                 return
 
+        logging.info("Loaded presets metadata: %s", self.data)
         return
 
     def save(self, bundlepath):
         """Save presets metadata to bundlepath."""
 
-        print("Saving presets metadata to:", bundlepath)
+        logging.info("Saving presets metadata for: %s", bundlepath)
         with TextFileFlusher(os.path.join(bundlepath, "presets-metadata.json")) as fh:
             json.dump(self.data, fh, indent=4)
-
+        logging.info("Saved presets metadata for: %s", bundlepath)
         return
 
     def get(self, instance: str, preset_uri: str):

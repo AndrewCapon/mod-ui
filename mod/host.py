@@ -210,6 +210,7 @@ from modtools.utils import (
     kPedalboardMidiMappingAvailablePresets,
     PerformancePluginInfo,
     get_jack_buffer_size, set_jack_buffer_size,
+    clear_plugin_info_cache,
 )
 from modtools.tempo import (
     convert_port_value_to_seconds_equivalent,
@@ -5497,6 +5498,9 @@ class Host(object):
                         port_conns.append((port_from, port_to))
 
     def save(self, title, asNew, callback):
+        # Clear plugin info cache to ensure fresh data and avoid stale cached entries
+        clear_plugin_info_cache()
+
         # check if we are saving single as multi or multi as single
         if self.pedalboard_is_multi != mod.multiple_controllers.ENABLE_MULTIPLE_CONTROLLERS:
             asNew = True
@@ -5549,7 +5553,9 @@ class Host(object):
         save_last_bank_and_pedalboard(0, bundlepath)
 
         def state_saved_cb(ok):
-            os_sync()
+            # TextFileFlusher already does fsync() on each file, so os.sync() is redundant
+            # and very slow as it flushes ALL filesystem buffers system-wide
+            # os_sync()
             callback(True, bundlepath, newTitle)
 
         # ask host to save any needed extra state
@@ -5673,19 +5679,26 @@ class Host(object):
                     midiportsIn.append(port_symbol)
                     midiportAlias[port_symbol] = port_alias
 
-        # Arcs (connections)
-        arcs = ""
+        # Pre-fetch all plugin info once to avoid repeated C++ calls
+        plugin_infos = {}
+        for instance_id, pluginData in self.plugins.items():
+            if instance_id != PEDALBOARD_INSTANCE_ID:
+                plugin_infos[pluginData['uri']] = get_plugin_info(pluginData['uri'])
+
+        # Arcs (connections) - use list + join for efficiency
+        arc_parts = []
         index = 0
         for port_from, port_to in self.connections:
             index += 1
-            arcs += """
+            arc_parts.append("""
 _:b%i
     ingen:tail <%s> ;
     ingen:head <%s> .
-""" % (index, port_from.replace("/graph/","",1), port_to.replace("/graph/","",1))
+""" % (index, port_from.replace("/graph/","",1), port_to.replace("/graph/","",1)))
+        arcs = "".join(arc_parts)
 
-        # Blocks (plugins)
-        blocks = ""
+        # Blocks (plugins) - use list + join for efficiency
+        block_parts = []
 
         for instance_id, pluginData in self.plugins.items():
             if instance_id == PEDALBOARD_INSTANCE_ID:
@@ -5693,10 +5706,10 @@ _:b%i
 
             enabledSnapshotable = pluginData['portsprops'][':bypass'].get('snapshotable', False)
             presetSnapshotable = pluginData['portsprops'][':presets'].get('snapshotable', False)
-            info = get_plugin_info(pluginData['uri'])
+            info = plugin_infos[pluginData['uri']]
             instance = pluginData['instance'].replace("/graph/","",1)
             if mod.multiple_controllers.ENABLE_MULTIPLE_CONTROLLERS:
-                blocks += """
+                block_parts.append("""
 <%s>
     ingen:canvasX %.1f ;
     ingen:canvasY %.1f ;
@@ -5735,9 +5748,9 @@ _:b%i
        pluginData['performance']['index'],
        instance_id,
        pluginData['preset'],
-       "true" if presetSnapshotable else "false")
+       "true" if presetSnapshotable else "false"))
             else :
-                blocks += """
+                block_parts.append("""
 <%s>
     ingen:canvasX %.1f ;
     ingen:canvasY %.1f ;
@@ -5775,64 +5788,64 @@ _:b%i
        pluginData['performance']['index'],
        instance_id,
        pluginData['preset'],
-       "true" if presetSnapshotable else "false")
+       "true" if presetSnapshotable else "false"))
 
             # audio input
             for port in info['ports']['audio']['input']:
-                blocks += """
+                block_parts.append("""
 <%s/%s>
     a lv2:AudioPort ,
         lv2:InputPort .
-""" % (instance, port['symbol'])
+""" % (instance, port['symbol']))
 
             # audio output
             for port in info['ports']['audio']['input']:
-                blocks += """
+                block_parts.append("""
 <%s/%s>
     a lv2:AudioPort ,
         lv2:OutputPort .
-""" % (instance, port['symbol'])
+""" % (instance, port['symbol']))
 
             # cv input
             for port in info['ports']['cv']['input']:
-                blocks += """
+                block_parts.append("""
 <%s/%s>
     a lv2:CVPort ,
         lv2:InputPort .
-""" % (instance, port['symbol'])
+""" % (instance, port['symbol']))
 
             # cv output
             for port in info['ports']['cv']['output']:
-                blocks += """
+                block_parts.append("""
 <%s/%s>
     a lv2:CVPort ,
         lv2:OutputPort .
-""" % (instance, port['symbol'])
+""" % (instance, port['symbol']))
 
             # midi input
             for port in info['ports']['midi']['input']:
-                blocks += """
+                block_parts.append("""
 <%s/%s>
     atom:bufferType atom:Sequence ;
     atom:supports midi:MidiEvent ;
     a atom:AtomPort ,
         lv2:InputPort .
-""" % (instance, port['symbol'])
+""" % (instance, port['symbol']))
 
             # midi output
             for port in info['ports']['midi']['output']:
-                blocks += """
+                block_parts.append("""
 <%s/%s>
     atom:bufferType atom:Sequence ;
     atom:supports midi:MidiEvent ;
     a atom:AtomPort ,
         lv2:OutputPort .
-""" % (instance, port['symbol'])
+""" % (instance, port['symbol']))
 
             # control input, save values
             for symbol, value in pluginData['ports'].items():
                 snapshotable = pluginData['portsprops'][symbol].get('snapshotable', False)
-                blocks += """
+                block_parts.append("""
 <%s/%s>
     ingen:value %f ;
     mod:snapshotable %s ;%s
@@ -5847,17 +5860,17 @@ _:b%i
         lv2:maximum %f ;
         mod:midiCCType "%s" ;
         a midi:Controller ;
-    ] ;""" % pluginData['midiCCs'][symbol]) if -1 not in pluginData['midiCCs'][symbol][0:2] else "")
+    ] ;""" % pluginData['midiCCs'][symbol]) if -1 not in pluginData['midiCCs'][symbol][0:2] else ""))
 
             # control output
             for port in info['ports']['control']['output']:
-                blocks += """
+                block_parts.append("""
 <%s/%s>
     a lv2:ControlPort ,
         lv2:OutputPort .
-""" % (instance, port['symbol'])
+""" % (instance, port['symbol']))
 
-            blocks += """
+            block_parts.append("""
 <%s/:bypass>
     ingen:value %i ;
     mod:snapshotable %s ;%s
@@ -5870,7 +5883,7 @@ _:b%i
         midi:controllerNumber %i ;
         mod:midiCCType "%s" ;
         a midi:Controller ;
-    ] ;""" % pluginData['bypassCC']) if -1 not in pluginData['bypassCC'] else "")
+    ] ;""" % pluginData['bypassCC']) if -1 not in pluginData['bypassCC'] else ""))
 
             # parameters
             for parameter in info['parameters']:
@@ -5882,17 +5895,24 @@ _:b%i
 
                 logging.debug("[host] saving plugin parameter %s" % (paramname))
                 snapshotable = pluginData['paramsprops'][uri].get('snapshotable', False)
-                blocks += """
+                block_parts.append("""
 <%s#%s>
     mod:snapshotable %s ;
     a lv2:Parameter .
-""" % (instance, paramname, 'true' if snapshotable else 'false')
+""" % (instance, paramname, 'true' if snapshotable else 'false'))
+
+        # Now join all block parts
+        blocks = "".join(block_parts)
 
         # Globak Ports
         pluginData = self.plugins[PEDALBOARD_INSTANCE_ID]
 
+        # Ports - use list + join for efficiency
+        port_parts = []
+        index = 0
+
         # BeatsPerBar
-        ports = """
+        port_parts.append("""
 <:bpb>
     ingen:value %f ;%s
     lv2:index 0 ;
@@ -5907,11 +5927,11 @@ _:b%i
         lv2:maximum %f ;
         mod:midiCCType "%s" ;
         a midi:Controller ;
-    ] ;""" % pluginData['midiCCs'][':bpb']) if -1 not in pluginData['midiCCs'][':bpb'][0:2] else "")
+    ] ;""" % pluginData['midiCCs'][':bpb']) if -1 not in pluginData['midiCCs'][':bpb'][0:2] else ""))
 
         # BeatsPerMinute
         index += 1
-        ports += """
+        port_parts.append("""
 <:bpm>
     ingen:value %f ;%s
     lv2:index 1 ;
@@ -5926,10 +5946,10 @@ _:b%i
         lv2:maximum %f ;
         mod:midiCCType "%s" ;
         a midi:Controller ;
-    ] ;""" % pluginData['midiCCs'][':bpm']) if -1 not in pluginData['midiCCs'][':bpm'][0:2] else "")
+    ] ;""" % pluginData['midiCCs'][':bpm']) if -1 not in pluginData['midiCCs'][':bpm'][0:2] else ""))
 
         # Rolling
-        ports += """
+        port_parts.append("""
 <:rolling>
     ingen:value %i ;%s
     lv2:index 2 ;
@@ -5944,10 +5964,10 @@ _:b%i
         lv2:maximum %f ;
         mod:midiCCType "%s" ;
         a midi:Controller ;
-    ] ;""" % pluginData['midiCCs'][':rolling']) if -1 not in pluginData['midiCCs'][':rolling'] else "")
+    ] ;""" % pluginData['midiCCs'][':rolling']) if -1 not in pluginData['midiCCs'][':rolling'] else ""))
 
         # Control In/Out
-        ports += """
+        port_parts.append("""
 <:presets>
     ingen:value %i ;%s
     lv2:index 2 ;
@@ -5962,10 +5982,10 @@ _:b%i
         lv2:maximum %f ;
         mod:midiCCType "%s" ;
         a midi:Controller ;
-    ] ;""" % pluginData['midiCCs'][':presets']) if -1 not in pluginData['midiCCs'][':presets'][0:2] else "")
+    ] ;""" % pluginData['midiCCs'][':presets']) if -1 not in pluginData['midiCCs'][':presets'][0:2] else ""))
 
         # Control In/Out
-        ports += """
+        port_parts.append("""
 <control_in>
     atom:bufferType atom:Sequence ;
     lv2:index 3 ;
@@ -5985,13 +6005,13 @@ _:b%i
     <http://lv2plug.in/ns/ext/resize-port#minimumSize> 4096 ;
     a atom:AtomPort ,
         lv2:OutputPort .
-"""
+""")
         index = 4
 
         # Ports (Audio In)
         for port in self.audioportsIn:
             index += 1
-            ports += """
+            port_parts.append("""
 <%s>
     lv2:index %i ;
     lv2:name "%s" ;
@@ -5999,12 +6019,12 @@ _:b%i
     lv2:symbol "%s" ;
     a lv2:AudioPort ,
         lv2:InputPort .
-""" % (port, index, hw_audio_port_title(port).replace("_"," "), port)
+""" % (port, index, hw_audio_port_title(port).replace("_"," "), port))
 
         # Ports (CV In)
         for port in self.cvportsIn:
             index += 1
-            ports += """
+            port_parts.append("""
 <%s>
     lv2:index %i ;
     lv2:name "%s" ;
@@ -6012,12 +6032,12 @@ _:b%i
     lv2:symbol "%s" ;
     a lv2:CVPort ,
         lv2:InputPort .
-""" % (port, index, port.title().replace("_"," "), port)
+""" % (port, index, port.title().replace("_"," "), port))
 
         # Ports (Audio Out)
         for port in self.audioportsOut:
             index += 1
-            ports += """
+            port_parts.append("""
 <%s>
     lv2:index %i ;
     lv2:name "%s" ;
@@ -6025,12 +6045,12 @@ _:b%i
     lv2:symbol "%s" ;
     a lv2:AudioPort ,
         lv2:OutputPort .
-""" % (port, index, hw_audio_port_title(port).replace("_"," "), port)
+""" % (port, index, hw_audio_port_title(port).replace("_"," "), port))
 
         # Ports (CV Out)
         for port in self.cvportsOut:
             index += 1
-            ports += """
+            port_parts.append("""
 <%s>
     lv2:index %i ;
     lv2:name "%s" ;
@@ -6038,13 +6058,13 @@ _:b%i
     lv2:symbol "%s" ;
     a lv2:CVPort ,
         lv2:OutputPort .
-""" % (port, index, port.title().replace("_"," "), port)
+""" % (port, index, port.title().replace("_"," "), port))
 
         # Ports (MIDI In)
         for port in midiportsIn:
             sname  = port.replace("system:","",1)
             index += 1
-            ports += """
+            port_parts.append("""
 <%s>
     atom:bufferType atom:Sequence ;
     atom:supports midi:MidiEvent ;
@@ -6055,13 +6075,13 @@ _:b%i
     <http://lv2plug.in/ns/ext/resize-port#minimumSize> 4096 ;
     a atom:AtomPort ,
         lv2:InputPort .
-""" % (sname, index, midiportAlias[port], sname)
+""" % (sname, index, midiportAlias[port], sname))
 
         # Ports (MIDI Out)
         for port in midiportsOut:
             sname  = port.replace("system:","",1)
             index += 1
-            ports += """
+            port_parts.append("""
 <%s>
     atom:bufferType atom:Sequence ;
     atom:supports midi:MidiEvent ;
@@ -6072,12 +6092,12 @@ _:b%i
     <http://lv2plug.in/ns/ext/resize-port#minimumSize> 4096 ;
     a atom:AtomPort ,
         lv2:OutputPort .
-""" % (sname, index, midiportAlias[port], sname)
+""" % (sname, index, midiportAlias[port], sname))
 
         # Serial MIDI In
         if self.hasSerialMidiIn:
             index += 1
-            ports += """
+            port_parts.append("""
 <serial_midi_in>
     atom:bufferType atom:Sequence ;
     atom:supports midi:MidiEvent ;
@@ -6088,12 +6108,14 @@ _:b%i
     <http://lv2plug.in/ns/ext/resize-port#minimumSize> 4096 ;
     a atom:AtomPort ,
         lv2:InputPort .
-""" % index
+""" % index)
+
+        ports = "".join(port_parts)
 
         # Serial MIDI Out
         if self.hasSerialMidiOut:
             index += 1
-            ports += """
+            port_parts.append("""
 <serial_midi_out>
     atom:bufferType atom:Sequence ;
     atom:supports midi:MidiEvent ;
@@ -6104,27 +6126,30 @@ _:b%i
     <http://lv2plug.in/ns/ext/resize-port#minimumSize> 4096 ;
     a atom:AtomPort ,
         lv2:OutputPort .
-""" % index
+""" % index)
 
         # MIDI Aggregated Mode
         index += 1
-        ports += """
+        port_parts.append("""
 <midi_separated_mode>
     ingen:value %i ;
     lv2:index %i ;
     a atom:AtomPort ,
         lv2:InputPort .
-""" % (int(not self.midi_aggregated_mode), index)
+""" % (int(not self.midi_aggregated_mode), index))
 
         # MIDI Loopback
         index += 1
-        ports += """
+        port_parts.append("""
 <midi_loopback>
     ingen:value %i ;
     lv2:index %i ;
     a atom:AtomPort ,
         lv2:InputPort .
-""" % (int(self.midi_loopback_enabled), index)
+""" % (int(self.midi_loopback_enabled), index))
+
+        # Re-join after adding remaining ports
+        ports = "".join(port_parts)
 
         # Write the main pedalboard file
         pbdata = """\
