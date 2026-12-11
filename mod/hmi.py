@@ -153,6 +153,7 @@ class HMI(object):
         self.handling_response = False
         self.need_flush = 0 # 0 means False, otherwise use it as counter
         self.flush_io = None
+        self.timeout_io = None
         self.last_write_time = 0
         self.timeout = timeout # in seconds
         self.reinit_cb = reinit_cb
@@ -259,6 +260,8 @@ class HMI(object):
                         if callback is not None:
                             if withlog:
                                 logging.debug("[hmi] calling callback for %s", original_msg)
+                            if original_msg.startswith("pn"):
+                                logging.debug("[hmi] BP here")
                             callback(msg.process_resp(datatype))
                         self.process_queue()
                 else:
@@ -294,6 +297,20 @@ class HMI(object):
             self.sp.read_until(b'\0', self.checker)
         except serial.SerialException as e:
             logging.error("[hmi] error while reading %s", e)
+
+    def check_timeout(self):
+        self.timeout_io = None
+
+        if self.sp is None or self.last_write_time == 0:
+            return
+        if time.time() - self.last_write_time <= self.timeout:
+            return
+
+        logging.warn("[hmi] no response for %ds, giving up", self.timeout)
+        if self.flush_io is not None:
+            IOLoop.instance().remove_timeout(self.flush_io)
+            self.flush_io = None
+        self.flush(True)
 
     def flush(self, forced = False):
         prev_queue = self.need_flush
@@ -372,11 +389,11 @@ class HMI(object):
                 self.need_flush = len(self.queue)
 
             elif self.last_write_time != 0 and time.time() - self.last_write_time > self.timeout:
-                logging.warn("[hmi] no response for %ds, giving up", self.timeout)
-                if self.flush_io is not None:
-                    IOLoop.instance().remove_timeout(self.flush_io)
-                    self.flush_io = None
-                self.flush(True)
+                # the reply may already be waiting in the input buffer, unread because the ioloop itself
+                # was blocked (os.sync, lilv calls...): give the loop a chance to read it before giving up
+                if self.timeout_io is None:
+                    self.timeout_io = IOLoop.instance().call_later(1, self.check_timeout)
+
 
         if msg.startswith(CMD_RESTORE) or msg.startswith(CMD_RESET_EEPROM) or not any([ msg.startswith(resp) for resp in Protocol.RESPONSES ]):
             # make an exception for control_set, calling callback right away without waiting
